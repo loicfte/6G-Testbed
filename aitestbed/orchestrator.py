@@ -22,7 +22,7 @@ load_dotenv()  # Loads from .env in current directory
 load_dotenv(Path(__file__).parent / ".env")  # Also try aitestbed/.env
 load_dotenv(Path(__file__).parent.parent / ".env")  # Also try repo root .env
 
-from clients import OpenAIClient, GeminiClient, DeepSeekClient, VLLMClient, AzureOpenAIClient, AzureInferenceClient
+from clients import OpenAIClient, GeminiClient, DeepSeekClient, VLLMClient, AzureOpenAIClient, AzureInferenceClient, LLamaCppClient
 from analysis import TrafficLogger, MetricsCalculator, LogRecord
 from netemu import NetworkEmulator
 from scenarios import (
@@ -32,6 +32,7 @@ from scenarios import (
     GeneralAgentScenario,
     ImageGenerationScenario,
     MultimodalScenario,
+    MultimodalLiveScenario,
     VideoUnderstandingScenario,
     ScenarioResult,
     DirectWebSearchScenario,
@@ -122,6 +123,7 @@ class TestbedOrchestrator:
             "image": ImageGenerationScenario,
             "image_generation": ImageGenerationScenario,
             "multimodal": MultimodalScenario,
+            "multimodal_live": MultimodalLiveScenario,
             "video_understanding": VideoUnderstandingScenario,
             "video": VideoUnderstandingScenario,
             "computer_use": ComputerUseScenario,
@@ -295,6 +297,8 @@ class TestbedOrchestrator:
                 self._clients[provider] = AzureOpenAIClient()
             elif provider == "azure_inference":
                 self._clients[provider] = AzureInferenceClient()
+            elif provider == "llamacpp":
+                self._clients[provider] = LLamaCppClient()
             else:
                 raise ValueError(f"Unknown provider: {provider}")
         return self._clients[provider]

@@ -179,6 +179,13 @@ class NetworkEmulator:
         if not self._run_tc_command(cmd_modprobe, ignore_errors=True):
             logger.warning("Failed to load ifb module (may already be loaded)")
 
+        cmd_modprobe = "ip link show ifb0"
+        if not self._run_tc_command(cmd_modprobe, ignore_errors=False):
+            logger.warning(f"Failed to get {self.ifb_device}")
+            cmd_modprobe = "sudo ip link add ifb0 type ifb"
+            if not self._run_tc_command(cmd_modprobe, ignore_errors=True):
+                logger.warning(f"Failed to add {self.ifb_device}")
+
         # Bring up the IFB device
         cmd_link_up = f"sudo ip link set dev {self.ifb_device} up"
         if not self._run_tc_command(cmd_link_up):

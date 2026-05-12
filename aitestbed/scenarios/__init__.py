@@ -14,7 +14,7 @@ from .agent import (
     GeneralAgentScenario,
 )
 from .image import ImageGenerationScenario
-from .multimodal import MultimodalScenario
+from .multimodal import (MultimodalScenario, MultimodalLiveScenario)
 from .video import VideoUnderstandingScenario
 from .computer_use import ComputerUseScenario
 from .direct_search import (
@@ -47,6 +47,7 @@ __all__ = [
     "GeneralAgentScenario",
     "ImageGenerationScenario",
     "MultimodalScenario",
+    "MultimodalLiveScenario",
     "VideoUnderstandingScenario",
     "ComputerUseScenario",
     # Music agent (Spotify MCP)

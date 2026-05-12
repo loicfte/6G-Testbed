@@ -1,0 +1,128 @@
+# 6G AI Traffic Characterization Testbed
+# Docker Compose Configuration for Multimodal live AI mode
+# with LLAMA.CPP llama-server and upload file-server
+
+#
+# Usage:
+#   docker compose up
+
+
+#version: '3.8'
+
+services:
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+
+    ports:
+      - "8090:8090"
+    devices:
+      - nvidia.com/gpu=all
+    security_opt:
+      - label=disable
+    volumes:
+      - ~/llava/model:/models
+    environment:
+      # Server configuration via environment variables
+      - LLAMA_ARG_MODEL=/models/llava-v1.6-mistral-7b.Q5_K_M/llava-v1.6-mistral-7b.Q5_K_M.gguf
+      - LLAMA_ARG_MMPROJ=/models/llava-v1.6-mistral-7b.Q5_K_M/mmproj-model-f16.gguf
+      - LLAMA_ARG_HOST=0.0.0.0
+      - LLAMA_ARG_PORT=8090
+      - LLAMA_ARG_WEBUI=0
+      #- LLAMA_ARG_CTX_SIZE=100000
+      - LLAMA_ARG_N_GPU_LAYERS=33
+      #- LLAMA_ARG_N_PARALLEL=4
+      #- LLAMA_ARG_THREADS=16
+      # OpenAI API compatibility settings
+      #- LLAMA_ARG_METRICS=1
+      - LLAMA_ARG_JINJA=1
+      # Sampling parameters
+      - LLAMA_ARG_N_PREDICT=512
+      #- LLAMA_ARG_TEMP=0.6
+      #- LLAMA_ARG_MIN_P=0.00
+      #- LLAMA_ARG_TOP_P=0.95
+      #- LLAMA_ARG_TOP_K=20
+      #- LLAMA_ARG_PRESENCE_PENALTY=1.0
+      # Performance optimization
+      #- LLAMA_ARG_NO_MMAP=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [ gpu ]
+    healthcheck:
+      test: ["CMD", "curl", "-s", "http://localhost:8090/health","; echo $?"]
+      interval: 10s # Time between health checks
+      timeout: 20s # Time to wait for a response
+      retries: 3 # Number of consecutive failures before marking as unhealthy
+    networks:
+      ai6g:
+        ipv4_address: 10.5.0.5
+
+  file-server:
+    image: file-server:latest
+    build:
+      context: ./file-server
+      dockerfile: Dockerfile
+    depends_on:
+      - llama
+    ports:
+      - 8091:8091
+    networks:
+      ai6g:
+        ipv4_address: 10.5.0.6
+
+  testbed:
+    build:
+      context: ..
+      dockerfile: aitestbed/Dockerfile
+    image: 6g-ai-testbed:latest
+    #container_name: ai-traffic-testbed
+    # Required for network emulation (tc/netem)
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - NET_RAW
+    env_file:
+      - .env
+    environment:
+      - ENABLE_NETEM=${ENABLE_NETEM:-false}
+      - LOG_LEVEL=${LOG_LEVEL:-DEBUG}
+      - PYTHONUNBUFFERED=1
+      - LLAMACPP_BASE_URL=http://llama:8090
+      - UPLOAD_IMAGE_URL=http://file-server:8091
+      - LLAMA_IMAGE_URL=http://file-server:8091
+    volumes:
+      - ./results/logs:/app/logs
+      - ./results/reports:/app/results/reports
+      - ./results/captures:/app/results/captures
+      - ./results/l7_captures:/app/results/l7_captures
+      # Point to the images source folder for multimodal live AI test
+      - ./assets:/app/examples/assets
+      - testbed-sandbox:/tmp/testbed-sandbox
+      - ./configs:/app/configs
+    ports:
+      - "8080:8080" # mitmproxy
+      - "8081:8081" # mitmproxy web UI
+    networks:
+      ai6g:
+        ipv4_address: 10.5.0.10
+    depends_on:
+      llama:
+        condition: service_healthy
+    entrypoint: [ "/bin/sh", "-c"]
+    command: 
+      - python orchestrator.py --scenario multimodal_llamacpp --profile ${PROFILE} -r 10 --capture-pcap --db logs/${PROFILE}.db
+volumes:
+  testbed-sandbox:
+
+networks:
+  ai6g:
+    ipam:
+      config:
+        subnet: 10.5.0.0/16
+
+        
+        
+

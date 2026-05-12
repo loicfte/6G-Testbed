@@ -10,7 +10,8 @@
     "deepseek": "Provider C",
     "azure_openai": "Provider D",
     "azure_inference": "Provider E",
-    "vllm": "Provider F"
+    "vllm": "Provider F",
+    "llamacpp": "Provider G"
   },
   "models": {
     "gpt-5-mini": "Model A1",
@@ -26,7 +27,8 @@
     "gpt-image-1-mini": "Model D1",
     "Phi-4-mini-instruct": "Model E1",
     "Llama-4-Maverick-17B-128E-Instruct-FP8": "Model E2",
-    "Qwen/Qwen3-VL-30B-A3B-Instruct": "Model F1"
+    "Qwen/Qwen3-VL-30B-A3B-Instruct": "Model F1",
+    "cjpais/llava-v1.6-mistral-7b.Q5_K_M.gguf": "Model G1"
   },
   "scenarios": {
     "chat_basic": "Chat Basic",
@@ -72,6 +74,8 @@
     "playwright_web_test": "MCP Browser Test",
     "playwright_web_test_text": "MCP Browser Test (Text)",
     "chat_vllm": "Chat (Local Inference)",
-    "video_understanding_vllm": "Video Understanding (Local Inference)"
+    "video_understanding_vllm": "Video Understanding (Local Inference)",
+    "chat_llamacpp":"Chat Streaming (Local Inference)",
+    "multimodal_llamacpp":"Multimodal Live AI (Local Inference)"
   }
 }

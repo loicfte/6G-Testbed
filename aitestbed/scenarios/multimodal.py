@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 from .base import BaseScenario, ScenarioResult
-
+from clients.base import ChatMessage, MessageRole, StreamingResponse
+from analysis.logger import LogRecord
 
 class MultimodalScenario(BaseScenario):
     """
@@ -257,6 +258,234 @@ class MultimodalScenario(BaseScenario):
         base_dir_key = f"{kind}_base_dir"
         base_dir = self.config.get(base_dir_key)
         path = Path(raw_path).expanduser()
+        if not path.is_absolute() and base_dir:
+            path = Path(base_dir).expanduser() / path
+        return path
+
+
+
+class MultimodalLiveScenario(BaseScenario):
+    """
+    Multimodal scenario in Live AI mode for image + text analysis.
+
+    Client periodically upload image to the server.
+    And on event it send a prompt 
+
+    Uses provider-specific image-capable APIs (e.g., OpenAI).
+    """
+
+    @property
+    def scenario_type(self) -> str:
+        return "multimodal_live"
+
+
+    def run(
+        self,
+        network_profile: str,
+        run_index: int = 0
+    ) -> ScenarioResult:
+        """
+        Execute a multimodal session.
+
+        The session processes all configured prompts, building up
+        conversation history for multi-turn interactions.
+        """
+        session_id = self._create_session_id()
+        model = self.config.get("model", "gpt-5-mini")
+        stream = self.config.get("stream", False)
+        prompts = self.config.get("prompts", ["Hello, how are you?"])
+        #image_paths = self._load_image_paths()
+        images_path = self.config.get("images_path", "examples/assets/")
+
+        self.upload_interval_seconds = self.config.get("upload_interval", 0.5)
+        self.delay = self.config.get("trailing_delay", 3)
+
+        result = ScenarioResult(
+            scenario_id=self.scenario_id,
+            session_id=session_id,
+            network_profile=network_profile,
+            run_index=run_index,
+        )
+
+        try:
+            for turn_index, prompt in enumerate(prompts):
+
+                #image_path = image_paths[min(turn_index, len(image_paths) - 1)]
+                resolved_path = self._resolve_image_path(images_path)
+
+                t_request_start = time.time()
+                print(f"image path:{resolved_path}")
+                if not resolved_path.exists():
+                    record = self._create_log_record(
+                        session_id=session_id,
+                        turn_index=turn_index,
+                        run_index=run_index,
+                        network_profile=network_profile,
+                        t_request_start=t_request_start,
+                        latency_sec=time.time() - t_request_start,
+                        http_status=0,
+                        error_type=f"Image not found: {resolved_path}",
+                        success=False,
+                    )
+                    self.logger.log(record)
+                    result.log_records.append(record)
+                    result.success = False
+                    result.error_message = f"Image not found: {resolved_path}"
+                    break
+
+                t_request_start = time.time()
+
+
+                # Streaming response
+                record, response_content = self._run_streaming_turn(
+                    prompt,
+                    resolved_path,
+                    model,
+                    session_id,
+                    turn_index,
+                    run_index,
+                    network_profile,
+                    t_request_start
+                )
+
+
+                # Log the record
+                self.logger.log(record)
+                result.log_records.append(record)
+
+                # Update result totals
+                result.turn_count += 1
+                result.api_call_count += 1
+                result.total_latency_sec += record.latency_sec
+                result.total_request_bytes += record.request_bytes
+                result.total_response_bytes += record.response_bytes
+                if record.tokens_in:
+                    result.total_tokens_in += record.tokens_in
+                if record.tokens_out:
+                    result.total_tokens_out += record.tokens_out
+
+                # Track TTFT from first streaming turn
+                if stream and result.ttft_sec is None and record.t_first_token:
+                    result.ttft_sec = record.t_first_token - record.t_request_start
+
+                if not record.success:
+                    result.success = False
+                    result.error_message = record.error_type
+                    break
+
+        except Exception as e:
+            result.success = False
+            result.error_message = str(e)
+
+        return result
+
+
+    def _run_streaming_turn(
+        self,
+        prompt: str,
+        resolved_path: str,
+        model: str,
+        session_id: str,
+        turn_index: int,
+        run_index: int,
+        network_profile: str,
+        t_request_start: float
+    ) -> tuple[LogRecord, str]:
+        """Execute multimodal requests with streaming and chunk timing."""
+
+        session_id = self._create_session_id()
+        model = self.config.get("model", "gemini-3-flash-preview")
+        model_alias = self._anonymizer.model_alias(model)
+
+        try:
+            streaming_response: StreamingResponse = self.client.generate_content_with_image_streaming(
+                prompt=prompt,
+                images_path=str(resolved_path),
+                model=model,
+                upload_interval_seconds=self.upload_interval_seconds,
+                delay=self.delay,
+            )
+
+            tokens_in = streaming_response.tokens_in
+            tokens_out = streaming_response.tokens_out
+            if tokens_in is None:
+                tokens_in = self.client.estimate_tokens(prompt, model)
+            if tokens_out is None:
+                tokens_out = self.client.estimate_tokens(streaming_response.total_content, model)
+
+            # Calculate inter-chunk times JSON
+            inter_chunk_json = json.dumps(streaming_response.inter_chunk_times)
+
+            # Estimate byte sizes if not provided by client
+            request_bytes = streaming_response.request_bytes or (
+                len(prompt.encode()) + 100
+            )
+            response_bytes = streaming_response.response_bytes or len(
+                streaming_response.total_content.encode()
+            )
+
+            record = self._create_log_record(
+                session_id=session_id,
+                turn_index=turn_index,
+                run_index=run_index,
+                network_profile=network_profile,
+                request_bytes=request_bytes,
+                response_bytes=response_bytes,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                t_request_start=streaming_response.t_request_start,
+                t_first_token=streaming_response.t_first_chunk,
+                t_last_token=streaming_response.t_last_chunk,
+                latency_sec=streaming_response.ttlt or 0.0,
+                http_status=200,
+                success=True,
+                is_streaming=True,
+                chunk_count=len(streaming_response.chunks),
+                inter_chunk_times=inter_chunk_json,
+                trace_request=streaming_response.request_payload,
+                trace_response=streaming_response.response_payload,
+                trace_events=streaming_response.response_events,
+                trace_note="multimodal_live",
+                metadata=json.dumps({
+                        "model": model_alias,
+                        "image_path": str(resolved_path),
+                        })
+            )
+
+            return record, streaming_response.total_content
+
+        except Exception as e:
+            record = self._create_log_record(
+                session_id=session_id,
+                turn_index=turn_index,
+                run_index=run_index,
+                network_profile=network_profile,
+                t_request_start=t_request_start,
+                latency_sec=time.time() - t_request_start,
+                http_status=0,
+                error_type=str(e),
+                success=False,
+                is_streaming=True,
+            )
+            return record, ""
+
+
+
+
+    def _load_image_paths(self) -> list[str]:
+        """Load image paths from config."""
+        image_paths = self.config.get("image_paths") or self.config.get("images") or []
+        image_path = self.config.get("image_path")
+        if image_path:
+            image_paths = [image_path]
+        if isinstance(image_paths, str):
+            image_paths = [image_paths]
+        return image_paths
+
+    def _resolve_image_path(self, image_path: str) -> Path:
+        """Resolve image path with optional base directory."""
+        base_dir = self.config.get("image_base_dir")
+        path = Path(image_path).expanduser()
         if not path.is_absolute() and base_dir:
             path = Path(base_dir).expanduser() / path
         return path

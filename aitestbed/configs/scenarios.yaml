@@ -82,6 +82,36 @@ scenarios:
       - "Describe the main actions in the video."
 
   # =============================================================================
+  # llama.cpp Scenarios (OpenAI-compatible)
+  # =============================================================================
+
+  chat_llamacpp:
+    type: "chat"
+    description: "Chat interaction using llama.cpp server"
+    provider: "llamacpp"
+    model: "cjpais/llava-v1.6-mistral-7b.Q5_K_M.gguf"
+    stream: true
+    prompts:
+      - "Summarize recent advances in AI traffic analysis."
+
+  multimodal_llamacpp:
+    type: "multimodal_live"
+    description: "Multimodal input analysis (image + text) via llama.cpp server (llava-v1.6-mistral-7b image_url)"
+    provider: "llamacpp"
+    model: "cjpais/llava-v1.6-mistral-7b.Q5_K_M.gguf"
+    stream: true
+    # Update to a valid local or remote video URL. For local files, start vLLM with --allowed-local-media-path.
+    image_paths:
+      - "examples/assets/network_diagram.png"
+      - "examples/assets/traffic_pattern.png"
+      - "examples/assets/latency_heatmap_sample.png"
+    images_path: "examples/assets/mmlive"
+    prompts:
+      - "Write a clear, factual caption for the image (maximum 100 words), describing only what is visibly present, including the main subjects, their actions, and the setting. Avoid interpretation or assumptions."
+    upload_interval: 0.5
+    trailing_delay: 3
+
+  # =============================================================================
   # DeepSeek LLM Scenarios
   # =============================================================================
 
